@@ -1,10 +1,42 @@
 # Kalshi Weather Bot
 
-Weather-market scanner, local paper trader, BUY YES/BUY NO evaluator, Kalshi demo execution backend, continuous runner, and web dashboard.
+A research bot for [Kalshi](https://kalshi.com)'s weather prediction markets. Kalshi lists
+contracts such as "Will Chicago's high be above 41°F today?" or "Will it rain in Miami this
+month?". The bot turns public weather forecasts into its own probability for each contract,
+compares that with the market price, and records the trades it would take after fees. It reads
+real production order books but **never places a production order**. Its job is to find out
+whether the forecast model has an edge, so it runs in "shadow" mode and scores itself. It can
+also paper-trade locally and send orders to Kalshi's demo exchange.
 
-Current operating mode: **production-market shadow tracking** in the cloud plus optional local demo/paper tools: read real Kalshi production orderbooks, never place production orders, and use the results to debug model quality. As of 2026-06-08, post-reset shadow performance is negative, so this is a research/data-collection bot, not a live-trading candidate.
+**How it works**
 
-For fresh-agent handoff, start with `PROJECT_STATUS.md`, then `plan.md`.
+- **Markets:** 27 Kalshi weather series: hourly NYC temperature, plus daily highs, lows and
+  rainfall for about a dozen US cities. Each series is mapped to the weather station Kalshi
+  settles on, checked against Kalshi's API.
+- **Forecast to probability:** a point forecast from Open-Meteo, blended with the NWS point
+  forecast for temperature (NWS is the settlement source). The uncertainty comes from the spread
+  of the Open-Meteo ensemble, and the result is a normal distribution over each strike or band.
+  That probability is then blended toward the market's own price, so the model has to beat the
+  market rather than ignore it.
+- **Deciding a trade:** fee-adjusted expected value per contract, then risk controls: one strike
+  per correlated event, a cap on exposure, cooldowns, and a gate that skips markets whose strikes
+  are closer together than the forecast can tell apart.
+- **Scoring itself:** settled markets are reconciled into P/L and a calibration report (Brier
+  score, log loss, reliability bins). Snapshots taken after the weather being bet on had already
+  started, when the forecast could partly see the answer, are left out.
+- **Stack:** Python. It runs as a cron job on Railway every 10 minutes and stores its data in
+  Supabase Postgres (SQLite when run locally). A web dashboard shows scans, skip reasons, shadow
+  fills and P/L.
+
+**Status:** the model has not shown an edge. In the 2026-06-08 review,
+17 of 79 settled shadow fills won, for −469¢ on a 2,169¢ cost basis. The model predicted a 69%
+average win rate against 21.5% realized. The later changes (NWS blend, ensemble sigma, market
+blend) make it trade much less while the calibration loop collects clean data. This is a
+data-collection and model-debugging project, not a live-trading system. The details are in
+[`PROJECT_STATUS.md`](PROJECT_STATUS.md) and [`observations.md`](observations.md).
+
+The rest of this README is the operator manual. If you are picking up the work, read
+`PROJECT_STATUS.md` first, then `plan.md`.
 
 ## Hosting (cloud)
 
